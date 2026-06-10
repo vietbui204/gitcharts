@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { repositories } from "@/lib/dashboard-data";
+import { getTrackedRepositories } from "@/lib/dashboard-data";
 
 export async function GET() {
+  const repositories = await getTrackedRepositories();
+
   return NextResponse.json({ repositories });
 }
-

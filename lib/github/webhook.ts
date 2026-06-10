@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { SyncJobType } from "@/lib/sync/jobs";
 
 export function verifyGithubWebhookSignature({
   body,
@@ -24,8 +25,8 @@ export function verifyGithubWebhookSignature({
   return crypto.timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
-export function mapWebhookToJobType(eventType: string) {
-  const mapping: Record<string, string> = {
+export function mapWebhookToJobType(eventType: string): SyncJobType {
+  const mapping: Record<string, SyncJobType> = {
     push: "commit_sync",
     pull_request: "pull_request_sync",
     issues: "issue_sync",
@@ -38,4 +39,3 @@ export function mapWebhookToJobType(eventType: string) {
 
   return mapping[eventType] ?? "webhook_reconcile";
 }
-

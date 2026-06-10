@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ingestGithubWebhook, type GithubWebhookPayload } from "@/lib/github/webhook-ingest";
 import { mapWebhookToJobType, verifyGithubWebhookSignature } from "@/lib/github/webhook";
 
 export async function POST(request: NextRequest) {
@@ -19,13 +20,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid GitHub webhook signature" }, { status: 401 });
   }
 
-  const payload = JSON.parse(body) as {
-    action?: string;
-    repository?: {
-      id: number;
-      full_name: string;
-    };
-  };
+  const payload = JSON.parse(body) as GithubWebhookPayload;
+  const ingestion = await ingestGithubWebhook({ deliveryId, eventType, payload });
 
   return NextResponse.json({
     accepted: true,
@@ -33,7 +29,8 @@ export async function POST(request: NextRequest) {
     eventType,
     action: payload.action ?? null,
     repository: payload.repository?.full_name ?? null,
-    queuedJobType: mapWebhookToJobType(eventType)
+    webhookEventId: ingestion.webhookEvent.id,
+    queuedJobId: ingestion.job?.id ?? null,
+    queuedJobType: ingestion.job?.jobType ?? mapWebhookToJobType(eventType)
   });
 }
-

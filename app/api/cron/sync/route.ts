@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { processPendingSyncJobs } from "@/lib/sync/processor";
 
 export async function GET(request: NextRequest) {
   const expectedSecret = process.env.CRON_SECRET;
@@ -12,10 +13,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const processedJobs = await processPendingSyncJobs(5);
+
   return NextResponse.json({
     accepted: true,
-    enqueued: [],
-    note: "Cron sync skeleton is ready. Wire this route to the sync_jobs table after database connection is configured."
+    processed: processedJobs
   });
 }
-

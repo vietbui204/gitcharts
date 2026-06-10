@@ -118,11 +118,19 @@ export async function completeSyncJob(jobId: string) {
 export async function failSyncJob(jobId: string, error: unknown) {
   const message = error instanceof Error ? error.message : "Unknown sync job failure";
 
+  const job = await prisma.syncJob.findUnique({
+    where: { id: jobId },
+    select: { attemptCount: true, maxAttempts: true }
+  });
+
+  const shouldRetry = job ? job.attemptCount < job.maxAttempts : false;
+
   return prisma.syncJob.update({
     where: { id: jobId },
     data: {
-      status: "failed",
-      finishedAt: new Date(),
+      status: shouldRetry ? "pending" : "failed",
+      finishedAt: shouldRetry ? null : new Date(),
+      scheduledFor: shouldRetry ? new Date(Date.now() + 60_000 * Math.max(1, job?.attemptCount ?? 1)) : undefined,
       errorMessage: message
     }
   });

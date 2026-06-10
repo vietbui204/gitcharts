@@ -1,3 +1,5 @@
+import { prisma } from "@/lib/db";
+
 export type RepositoryTrendPoint = {
   date: string;
   stars: number;
@@ -149,8 +151,121 @@ export const syncEvents: SyncEvent[] = [
   }
 ];
 
-export function getOverviewData() {
-  const totals = repositories.reduce(
+export async function getTrackedRepositories() {
+  const trackedRepositories = await prisma.repository.findMany({
+    where: { tracked: true },
+    include: {
+      snapshots: {
+        orderBy: { capturedAt: "desc" },
+        take: 7
+      }
+    },
+    orderBy: [{ lastSyncedAt: "desc" }, { updatedAt: "desc" }]
+  });
+
+  if (trackedRepositories.length === 0) {
+    return repositories;
+  }
+
+  return trackedRepositories.map((repo): RepositorySummary => {
+    const snapshots = [...repo.snapshots].reverse();
+    const latest = snapshots.at(-1);
+
+    return {
+      id: repo.id,
+      fullName: repo.fullName,
+      description: repo.description ?? "Tracked GitHub repository.",
+      language: repo.primaryLanguage ?? "Unknown",
+      stars: latest?.stars ?? 0,
+      forks: latest?.forks ?? 0,
+      openIssues: latest?.openIssues ?? 0,
+      openPullRequests: latest?.openPullRequests ?? 0,
+      commitsThisWeek: latest?.commitsTotal ?? 0,
+      workflowSuccessRate: latest?.workflowSuccessRate ?? 0,
+      lastSyncedAt: repo.lastSyncedAt?.toISOString() ?? repo.updatedAt.toISOString(),
+      trend: snapshots.length
+        ? snapshots.map((snapshot) => ({
+            date: snapshot.capturedAt.toLocaleDateString("en-US", { month: "short", day: "2-digit" }),
+            stars: snapshot.stars,
+            forks: snapshot.forks,
+            commits: snapshot.commitsTotal,
+            issues: snapshot.openIssues,
+            pullRequests: snapshot.openPullRequests
+          }))
+        : [
+            {
+              date: "Now",
+              stars: 0,
+              forks: 0,
+              commits: 0,
+              issues: 0,
+              pullRequests: 0
+            }
+          ]
+    };
+  });
+}
+
+export async function getSyncEvents() {
+  const jobs = await prisma.syncJob.findMany({
+    include: {
+      repository: true
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 6
+  });
+
+  if (jobs.length === 0) {
+    return syncEvents;
+  }
+
+  return jobs.map((job): SyncEvent => {
+    const status = job.status === "succeeded" || job.status === "running" || job.status === "failed" ? job.status : "running";
+    const type = job.metadataJson && typeof job.metadataJson === "object" && "source" in job.metadataJson
+      ? String(job.metadataJson.source).includes("webhook")
+        ? "webhook"
+        : String(job.metadataJson.source).includes("manual")
+          ? "manual"
+          : "cron"
+      : "cron";
+
+    return {
+      id: job.id,
+      repo: job.repository?.fullName ?? "unknown repository",
+      type,
+      status,
+      message: job.errorMessage ?? `${job.jobType} ${job.status}`,
+      occurredAt: formatRelativeTime(job.updatedAt)
+    };
+  });
+}
+
+export async function getContributors() {
+  const trackedContributors = await prisma.contributor.findMany({
+    orderBy: { contributions: "desc" },
+    take: 8
+  });
+
+  if (trackedContributors.length === 0) {
+    return contributors;
+  }
+
+  return trackedContributors.map((contributor): Contributor => ({
+    login: contributor.login,
+    contributions: contributor.contributions,
+    pullRequests: 0,
+    issuesClosed: 0
+  }));
+}
+
+export async function getOverviewData() {
+  const [trackedRepositories, trackedContributors, trackedSyncEvents] = await Promise.all([
+    getTrackedRepositories(),
+    getContributors(),
+    getSyncEvents()
+  ]);
+
+  const totals = trackedRepositories.reduce(
     (acc, repo) => ({
       stars: acc.stars + repo.stars,
       forks: acc.forks + repo.forks,
@@ -169,9 +284,31 @@ export function getOverviewData() {
 
   return {
     totals,
-    repositories,
-    contributors,
-    syncEvents
+    repositories: trackedRepositories,
+    contributors: trackedContributors,
+    syncEvents: trackedSyncEvents
   };
 }
 
+function formatRelativeTime(date: Date) {
+  const seconds = Math.max(1, Math.floor((Date.now() - date.getTime()) / 1000));
+
+  if (seconds < 60) {
+    return `${seconds}s ago`;
+  }
+
+  const minutes = Math.floor(seconds / 60);
+
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours} hr ago`;
+  }
+
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
