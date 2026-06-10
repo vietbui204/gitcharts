@@ -1,0 +1,265 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AppUser {
+  id             String          @id @default(cuid())
+  email          String?         @unique
+  name           String?
+  avatarUrl      String?
+  githubAccounts GithubAccount[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model GithubAccount {
+  id             String               @id @default(cuid())
+  userId         String
+  githubUserId   BigInt               @unique
+  login          String
+  avatarUrl      String?
+  profileUrl     String?
+  accountType    String
+  user           AppUser              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installations  GithubInstallation[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+}
+
+model GithubInstallation {
+  id              String       @id @default(cuid())
+  githubAccountId String
+  installationId  BigInt       @unique
+  targetType      String
+  targetLogin     String
+  permissionsJson Json?
+  eventsJson      Json?
+  account         GithubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  repositories    Repository[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model Repository {
+  id                   String                 @id @default(cuid())
+  githubInstallationId String
+  githubRepoId         BigInt                 @unique
+  owner                String
+  name                 String
+  fullName             String
+  private              Boolean                @default(false)
+  defaultBranch        String?
+  description          String?
+  homepageUrl          String?
+  htmlUrl              String?
+  primaryLanguage      String?
+  tracked              Boolean                @default(true)
+  lastSyncedAt         DateTime?
+  lastWebhookAt        DateTime?
+  installation         GithubInstallation     @relation(fields: [githubInstallationId], references: [id], onDelete: Cascade)
+  snapshots            RepositorySnapshot[]
+  commits              Commit[]
+  pullRequests         PullRequest[]
+  issues               Issue[]
+  contributors         Contributor[]
+  languages            Language[]
+  workflowRuns         WorkflowRun[]
+  syncJobs             SyncJob[]
+  webhookEvents        WebhookEvent[]
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  @@unique([owner, name])
+  @@index([fullName])
+}
+
+model RepositorySnapshot {
+  id                      String     @id @default(cuid())
+  repositoryId            String
+  capturedAt              DateTime
+  stars                   Int        @default(0)
+  forks                   Int        @default(0)
+  watchers                Int        @default(0)
+  openIssues              Int        @default(0)
+  openPullRequests        Int        @default(0)
+  mergedPullRequestsTotal Int        @default(0)
+  commitsTotal            Int        @default(0)
+  contributorsTotal       Int        @default(0)
+  workflowSuccessRate     Float?
+  repository              Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt               DateTime   @default(now())
+
+  @@index([repositoryId, capturedAt])
+  @@index([capturedAt])
+}
+
+model Commit {
+  id              String     @id @default(cuid())
+  repositoryId    String
+  sha             String
+  authorLogin     String?
+  authorName      String?
+  authorEmailHash String?
+  message         String
+  committedAt     DateTime
+  htmlUrl         String?
+  repository      Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt       DateTime   @default(now())
+
+  @@unique([repositoryId, sha])
+  @@index([repositoryId, committedAt])
+}
+
+model PullRequest {
+  id                  String     @id @default(cuid())
+  repositoryId        String
+  githubPrId          BigInt
+  number              Int
+  title               String
+  state               String
+  authorLogin         String?
+  createdAtGithub     DateTime
+  updatedAtGithub     DateTime?
+  closedAtGithub      DateTime?
+  mergedAtGithub      DateTime?
+  additions           Int?
+  deletions           Int?
+  changedFiles        Int?
+  commentsCount       Int?
+  reviewCommentsCount Int?
+  htmlUrl             String?
+  repository          Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@unique([repositoryId, githubPrId])
+  @@index([repositoryId, state])
+}
+
+model Issue {
+  id              String     @id @default(cuid())
+  repositoryId    String
+  githubIssueId   BigInt
+  number          Int
+  title           String
+  state           String
+  authorLogin     String?
+  createdAtGithub DateTime
+  updatedAtGithub DateTime?
+  closedAtGithub  DateTime?
+  commentsCount   Int?
+  labelsJson      Json?
+  htmlUrl         String?
+  repository      Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([repositoryId, githubIssueId])
+  @@index([repositoryId, state])
+}
+
+model Contributor {
+  id                String     @id @default(cuid())
+  repositoryId      String
+  githubUserId      BigInt?
+  login             String
+  avatarUrl         String?
+  htmlUrl           String?
+  contributions     Int        @default(0)
+  lastContributedAt DateTime?
+  repository        Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@unique([repositoryId, login])
+}
+
+model Language {
+  id           String     @id @default(cuid())
+  repositoryId String
+  language     String
+  bytes        Int
+  percentage   Float
+  capturedAt   DateTime
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@index([repositoryId, capturedAt])
+}
+
+model WorkflowRun {
+  id              String     @id @default(cuid())
+  repositoryId    String
+  githubRunId     BigInt
+  workflowName    String
+  status          String
+  conclusion      String?
+  event           String
+  branch          String?
+  runStartedAt    DateTime?
+  updatedAtGithub DateTime?
+  durationSeconds Int?
+  htmlUrl         String?
+  repository      Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([repositoryId, githubRunId])
+  @@index([repositoryId, status])
+}
+
+model SyncJob {
+  id            String     @id @default(cuid())
+  repositoryId  String?
+  jobType       String
+  status        String     @default("pending")
+  priority      Int        @default(50)
+  dedupeKey     String?    @unique
+  attemptCount  Int        @default(0)
+  maxAttempts   Int        @default(3)
+  scheduledFor  DateTime   @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  errorMessage  String?
+  metadataJson  Json?
+  repository    Repository? @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([status, scheduledFor, priority])
+}
+
+model WebhookEvent {
+  id                String      @id @default(cuid())
+  githubDeliveryId  String      @unique
+  repositoryId      String?
+  eventType         String
+  action            String?
+  receivedAt        DateTime    @default(now())
+  processedAt       DateTime?
+  status            String      @default("received")
+  payloadSummaryJson Json?
+  errorMessage      String?
+  repository        Repository? @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+  createdAt         DateTime    @default(now())
+}
+
+model GithubApiCache {
+  id             String   @id @default(cuid())
+  installationId BigInt
+  resourceKey    String
+  etag           String?
+  lastModified   String?
+  lastStatus     Int?
+  lastCheckedAt  DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([installationId, resourceKey])
+}
+
